@@ -1,0 +1,37 @@
+{
+  "name": "local-markdown-notes-mcp-server",
+  "version": "1.0.0",
+  "description": "Local-first stdio MCP server for searching, tagging, and cross-linking a folder of Markdown notes.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Asdale Dynamics, LLC",
+  "bin": {
+    "markdown-notes-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "npm run build && node --import tsx --test test/schemas.test.ts test/notes.test.ts test/stdio.test.ts",
+    "clean": "rm -rf dist"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "gray-matter": "^4.0.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3"
+  }
+}
