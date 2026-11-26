@@ -4,6 +4,7 @@ import {
   TOOL_INPUT_SCHEMAS,
   appendDailyNoteInput,
   createNoteInput,
+  linkNotesInput,
   notePathSchema,
   readNoteInput,
   searchNotesInput,
@@ -89,4 +90,23 @@ test("daily note schema accepts only real calendar dates", () => {
     false,
   );
   assert.equal(appendDailyNoteInput.safeParse({ content: "Entry" }).success, true);
+});
+
+test("link labels cannot contain nested wiki-link brackets", () => {
+  assert.equal(
+    linkNotesInput.safeParse({
+      source_path: "source.md",
+      target_path: "target.md",
+      label: "Read [[this]]",
+    }).success,
+    false,
+  );
+  assert.equal(
+    linkNotesInput.safeParse({
+      source_path: "source.md",
+      target_path: "target.md",
+      label: "Read this",
+    }).success,
+    true,
+  );
 });

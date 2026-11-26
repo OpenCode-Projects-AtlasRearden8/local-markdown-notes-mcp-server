@@ -115,8 +115,8 @@ export const linkNotesInput = z.object({
     .trim()
     .min(1)
     .max(120)
-    .refine((value) => !/[\r\n]/.test(value), {
-      message: "Link label must be a single line.",
+    .refine((value) => !/[\r\n]/.test(value) && !value.includes("[[") && !value.includes("]]"), {
+      message: "Link label must be a single line without nested wiki-link brackets.",
     })
     .optional()
     .describe("Optional display label. Defaults to the target note title."),

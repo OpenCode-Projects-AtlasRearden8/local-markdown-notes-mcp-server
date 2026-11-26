@@ -107,6 +107,15 @@ test("stdio server lists tools and completes a note workflow", async (t) => {
   assert.equal(search.total, 1);
   assert.equal((search.results as Array<Record<string, unknown>>)[0]?.path, "inbox/first-note.md");
 
+  const listed = parseToolResult(
+    await client.callTool({
+      name: "list_notes",
+      arguments: { tags: ["demo"], sort: "title" },
+    }),
+  );
+  assert.equal(listed.total, 1);
+  assert.equal((listed.notes as Array<Record<string, unknown>>)[0]?.path, "inbox/first-note.md");
+
   const linked = parseToolResult(
     await client.callTool({
       name: "link_notes",
@@ -131,6 +140,43 @@ test("stdio server lists tools and completes a note workflow", async (t) => {
     "inbox/first-note.md",
   );
 
+  const outgoing = parseToolResult(
+    await client.callTool({
+      name: "get_outgoing_links",
+      arguments: { path: "inbox/first-note.md" },
+    }),
+  );
+  assert.equal(outgoing.total, 1);
+  assert.equal(outgoing.broken, 0);
+  assert.equal(
+    (outgoing.links as Array<Record<string, unknown>>)[0]?.resolved_path,
+    "target.md",
+  );
+
+  const read = parseToolResult(
+    await client.callTool({
+      name: "read_note",
+      arguments: { path: "inbox/first-note.md" },
+    }),
+  );
+  assert.equal(read.path, "inbox/first-note.md");
+  assert.match(String(read.content), /# First Note/);
+  assert.equal(read.backlink_count, 0);
+  assert.equal((read.links as Array<Record<string, unknown>>).length, 1);
+
+  const appended = parseToolResult(
+    await client.callTool({
+      name: "append_to_note",
+      arguments: { path: "inbox/first-note.md", content: "- Follow-up note" },
+    }),
+  );
+  assert.equal(appended.path, "inbox/first-note.md");
+  const appendedContent = await readFile(
+    path.join(notesDir, "inbox/first-note.md"),
+    "utf8",
+  );
+  assert.match(appendedContent, /- Follow-up note\n$/);
+
   const tagUpdate = parseToolResult(
     await client.callTool({
       name: "update_note_tags",
@@ -138,6 +184,16 @@ test("stdio server lists tools and completes a note workflow", async (t) => {
     }),
   );
   assert.deepEqual(tagUpdate.tags, ["demo", "important", "welcome"]);
+
+  const allTags = parseToolResult(
+    await client.callTool({ name: "list_tags", arguments: {} }),
+  );
+  const tagEntries = allTags.tags as Array<{ tag: string; count: number }>;
+  assert.deepEqual(
+    tagEntries.filter((entry) => ["demo", "important", "welcome"].includes(entry.tag))
+      .map((entry) => entry.tag),
+    ["demo", "important", "welcome"],
+  );
 
   const daily = parseToolResult(
     await client.callTool({

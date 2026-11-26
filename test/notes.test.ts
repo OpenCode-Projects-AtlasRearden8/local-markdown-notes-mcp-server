@@ -15,14 +15,16 @@ after(async () => {
   );
 });
 
-async function setup(): Promise<{ root: string; repo: NotesRepository }> {
+async function setup(
+  maxNoteBytes = 5 * 1024 * 1024,
+): Promise<{ root: string; repo: NotesRepository }> {
   const root = await mkdtemp(path.join(tmpdir(), "notes-mcp-unit-"));
   pendingCleanup.push(root);
   const config: ServerConfig = {
     notesDir: root,
     dailyDir: "daily",
     dailyFormat: "YYYY-MM-DD.md",
-    maxNoteBytes: 5 * 1024 * 1024,
+    maxNoteBytes,
   };
   return { root, repo: new NotesRepository(config) };
 }
@@ -77,6 +79,9 @@ test("parses frontmatter, inline tags, titles, and searches across metadata", as
   const results = search.results as Array<Record<string, unknown>>;
   assert.equal(results[0]?.path, "ai-basics.md");
   assert.match(String(results[0]?.snippet), /friendly guide/);
+
+  const phrase = await repo.searchNotes({ query: '"friendly guide"' });
+  assert.equal(phrase.total, 1);
 
   const withoutTag = await repo.searchNotes({ query: "friendly" });
   assert.equal(withoutTag.total, 1);
@@ -252,6 +257,93 @@ test("rejects traversal, unsupported extensions, and symlink escapes", async () 
   await assert.rejects(
     () => repo.createNote({ path: "outside-dir/new.md", content: "nope" }),
     rejectsWithCode("OUTSIDE_NOTES_DIR"),
+  );
+});
+
+test("resolves aliases, absolute vault paths, fragments, and titled Markdown links", async () => {
+  const { root, repo } = await setup();
+  await writeNote(
+    root,
+    "reference/real.md",
+    "---\ntitle: Real Note\naliases: [Shared Alias]\n---\n\n# Real Note\n\nBody.\n",
+  );
+  await writeNote(root, "target.md", "# Target\n\n## Section\n\nText.\n");
+  await writeNote(
+    root,
+    "mention.md",
+    "# Mention\n\nSee [[Shared Alias]], [fragment](/target.md#section), and [titled](target.md \"Title\").\n",
+  );
+
+  const outgoing = await repo.getOutgoingLinks("mention.md");
+  assert.equal(outgoing.total, 3);
+  assert.equal(outgoing.broken, 0);
+  const links = outgoing.links as Array<Record<string, unknown>>;
+  assert.deepEqual(
+    links.map((link) => [link.status, link.resolved_path]),
+    [
+      ["resolved", "reference/real.md"],
+      ["resolved", "target.md"],
+      ["resolved", "target.md"],
+    ],
+  );
+
+  const aliasBacklinks = await repo.getBacklinks("reference/real.md");
+  assert.equal(aliasBacklinks.total, 1);
+  const targetBacklinks = await repo.getBacklinks("target.md");
+  assert.equal(targetBacklinks.total, 2);
+
+  const aliasSearch = await repo.searchNotes({ query: "shared alias" });
+  assert.equal(aliasSearch.total, 2);
+  assert.ok(
+    (aliasSearch.results as Array<Record<string, unknown>>).some(
+      (result) => result.path === "reference/real.md",
+    ),
+  );
+});
+
+test("reports ambiguous title links without creating false backlinks", async () => {
+  const { root, repo } = await setup();
+  await writeNote(root, "alpha/foo.md", "# Foo\n\nFirst.\n");
+  await writeNote(root, "beta/foo.md", "# Foo\n\nSecond.\n");
+  await writeNote(root, "linker.md", "# Linker\n\nSee [[Foo]].\n");
+
+  const outgoing = await repo.getOutgoingLinks("linker.md");
+  assert.equal(outgoing.broken, 1);
+  const links = outgoing.links as Array<Record<string, unknown>>;
+  assert.equal(links[0]?.status, "ambiguous");
+  assert.deepEqual(links[0]?.candidates, ["alpha/foo.md", "beta/foo.md"]);
+
+  assert.equal((await repo.getBacklinks("alpha/foo.md")).total, 0);
+  assert.equal((await repo.getBacklinks("beta/foo.md")).total, 0);
+});
+
+test("adds links to an existing Related section without losing content", async () => {
+  const { root, repo } = await setup();
+  await writeNote(
+    root,
+    "source.md",
+    "# Source\n\n## Related\n\n- [[Existing]]\n\n## Notes\n\nKeep me.\n",
+  );
+  await writeNote(root, "existing.md", "# Existing\n");
+  await writeNote(root, "target.md", "# Target\n");
+
+  const result = await repo.linkNotes({
+    sourcePath: "source.md",
+    targetPath: "target.md",
+  });
+  assert.equal(result.added, true);
+  assert.equal(result.created_related_section, false);
+
+  const content = await readFile(path.join(root, "source.md"), "utf8");
+  assert.match(content, /## Related\n\n- \[\[target\|Target\]\]\n\n- \[\[Existing\]\]/);
+  assert.match(content, /## Notes\n\nKeep me\.\n$/);
+});
+
+test("enforces the configured maximum note size", async () => {
+  const { repo } = await setup(1024);
+  await assert.rejects(
+    () => repo.createNote({ path: "large.md", content: "x".repeat(2048) }),
+    rejectsWithCode("FILE_TOO_LARGE"),
   );
 });
 

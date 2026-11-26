@@ -248,10 +248,12 @@ function insertRelatedLink(raw: string, linkLine: string): { content: string; cr
       return { content: `${ensureTrailingNewline(raw)}\n${linkLine}\n`, created: false };
     }
     const before = raw.slice(0, headingEnd + 1);
-    const after = raw.slice(headingEnd + 1);
-    const separator = after.startsWith("\n") ? "" : "\n";
+    const after = raw.slice(headingEnd + 1).replace(/^\n+/, "");
+    const lead = before.endsWith("\n\n") ? "" : "\n";
     return {
-      content: ensureTrailingNewline(`${before}${separator}${linkLine}\n${after}`),
+      content: ensureTrailingNewline(
+        `${before}${lead}${linkLine}\n${after ? `\n${after}` : ""}`,
+      ),
       created: false,
     };
   }
@@ -758,6 +760,9 @@ export class NotesRepository {
       throw new NoteError("INVALID_INPUT", "The target filename cannot be represented as a wiki link.");
     }
     const label = options.label?.trim();
+    if (label && (label.includes("[[") || label.includes("]]"))) {
+      throw new NoteError("INVALID_INPUT", "Link label must not contain nested wiki-link brackets.");
+    }
     const linkText = label ? `[[${reference}|${label}]]` : `[[${reference}|${target.title}]]`;
     const prefixed = `- ${linkText}`;
     const { content, created } = insertRelatedLink(source.raw, prefixed);
